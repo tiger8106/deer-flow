@@ -91,6 +91,72 @@ test("keeps PPT progress text inside the processing group until delivery", () =>
   ]);
 });
 
+test.each(["ppt_processing", "deerflow_processing"])(
+  "recovers a completed answer carrying the old %s progress marker",
+  (marker) => {
+    const reply: Message = {
+      type: "ai",
+      content: "请确认逐页大纲。",
+      response_metadata: { finish_reason: "stop" },
+      additional_kwargs: { [marker]: true, reasoning_content: "整理资料" },
+    };
+    const hidden: Message = {
+      type: "human",
+      content: "control",
+      additional_kwargs: { hide_from_ui: true },
+    };
+    expect(getMessageGroups([reply, hidden])[0]?.type).toBe("assistant");
+    expect(getMessageGroups([reply], true)[0]?.type).toBe(
+      "assistant:processing",
+    );
+    expect(getMessageGroups([reply, aiMessage("实际交付")])[0]?.type).toBe(
+      "assistant:processing",
+    );
+    expect(
+      getMessageGroups(
+        [reply, hidden, { type: "human", content: "确认" }],
+        true,
+      )[0]?.type,
+    ).toBe("assistant");
+    expect(getMessageGroups([{ ...reply, content: "" }])[0]?.type).toBe(
+      "assistant:processing",
+    );
+  },
+);
+
+test("shows explanatory prose alongside a matching clarification card", () => {
+  const call: Message = {
+    type: "ai",
+    content: "逐页大纲",
+    tool_calls: [{ id: "q", name: "ask_clarification", args: {} }],
+  };
+  const card: Message = {
+    type: "tool",
+    name: "ask_clarification",
+    tool_call_id: "q",
+    content: "可以开始吗？",
+    artifact: {
+      human_input: {
+        version: 1,
+        kind: "human_input_request",
+        source: "ask_clarification",
+        request_id: "clarify-q",
+        question: "可以开始吗？",
+        input_mode: "free_text",
+      },
+    },
+  };
+  expect(getMessageGroups([call, card])).toMatchObject([
+    { type: "assistant:clarification", messages: [call, card] },
+  ]);
+  expect(
+    getMessageGroups([{ ...call, content: card.content }, card])[0]?.type,
+  ).toBe("assistant:processing");
+  expect(
+    getMessageGroups([call, { ...card, tool_call_id: "other" }])[0]?.type,
+  ).toBe("assistant:processing");
+});
+
 test("keeps ordinary content-only assistant messages as answer bubbles", () => {
   const message = aiMessage("普通回答");
   expect(isProcessingMessage(message)).toBe(false);

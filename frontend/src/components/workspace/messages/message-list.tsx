@@ -55,6 +55,7 @@ import {
   hasContent,
   hasReasoning,
   isAssistantMessageGroupStreaming,
+  isClarificationToolMessage,
   isHiddenFromUIMessage,
   type MessageGroup as MessageGroupModel,
 } from "@/core/messages/utils";
@@ -418,7 +419,7 @@ export function MessageList({
     prevIsLoading.current = thread.isLoading;
   }, [thread.isLoading]);
   const messages = thread.messages;
-  const groupedMessages = getMessageGroups(messages);
+  const groupedMessages = getMessageGroups(messages, thread.isLoading);
   const artifactPathsByGroup = useMemo(
     () => getArtifactPathsForGroups(groupedMessages),
     [groupedMessages],
@@ -953,7 +954,8 @@ export function MessageList({
                 </div>
               );
             } else if (group.type === "assistant:clarification") {
-              const message = group.messages[0];
+              const message = group.messages.find(isClarificationToolMessage);
+              const preface = group.messages.find((item) => item.type === "ai");
               if (!message) {
                 return null;
               }
@@ -969,6 +971,14 @@ export function MessageList({
                 );
                 return (
                   <div key={group.id} className="w-full">
+                    {preface && (
+                      <MessageListItem
+                        message={preface}
+                        threadId={threadId}
+                        artifactPaths={artifactPaths}
+                        showCopyButton={false}
+                      />
+                    )}
                     <HumanInputCard
                       answeredResponse={answeredResponse}
                       disabled={

@@ -163,4 +163,4 @@ Conversation history preserves the persisted position of reasoning and tool step
 
 Tiger processing uses the existing thought fold for the entire timeline. It opens during the run and closes on completion; users can reopen it. Internal commands and skill-document activity are omitted from this display while original messages remain available to the agent.
 
-PPT generation progress is server-marked with `ppt_processing` and remains inside the thought fold until delivery, so intermediate prose does not flash as a temporary answer bubble. Live thread snapshots also normalize a delayed human message ahead of that processing block; the persisted message identities remain unchanged.
+PPT generation marks streamed progress with `deerflow_processing`. Completed replies appear in the conversation body, including outlines, clarification requests and delivery notes. The thought fold retains reasoning and tool activity.

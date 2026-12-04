@@ -44,6 +44,89 @@ function generatedTurn(index: number, human: Record<string, unknown>) {
   ];
 }
 
+test("a saved PPT outline is readable with thinking collapsed after reload", async ({
+  page,
+}) => {
+  mockLangGraphAPI(page, {
+    threads: [
+      {
+        thread_id: MOCK_THREAD_ID,
+        title: "绩效答辩",
+        messages: [
+          {
+            id: "source",
+            type: "human",
+            content: "分类梳理工作总结，制作汇报PPT",
+          },
+          {
+            id: "outline",
+            type: "ai",
+            content:
+              "## 逐页大纲\n\n| 页码 | 内容 |\n| --- | --- |\n| 1 | 核心成果 |\n\n请确认页数安排。",
+            additional_kwargs: {
+              deerflow_processing: true,
+              reasoning_content: "正在整理资料",
+            },
+            response_metadata: { finish_reason: "stop" },
+          },
+        ],
+      },
+    ],
+  });
+  await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
+  const body = page.locator("[data-assistant-turn]");
+  await expect(body.getByRole("heading", { name: "逐页大纲" })).toBeVisible();
+  await page.reload();
+  await expect(body.getByRole("cell", { name: "核心成果" })).toBeVisible();
+  await expect(body.getByText("请确认页数安排。")).toBeVisible();
+  await expect(page.getByText("正在整理资料", { exact: true })).toBeHidden();
+});
+
+test("shows the outline once above its actionable confirmation card", async ({
+  page,
+}) => {
+  mockLangGraphAPI(page, {
+    threads: [
+      {
+        thread_id: MOCK_THREAD_ID,
+        messages: [
+          { type: "human", id: "h", content: "制作汇报PPT" },
+          {
+            type: "ai",
+            id: "outline",
+            content: "## 绩效汇报大纲",
+            tool_calls: [{ id: "q", name: "ask_clarification", args: {} }],
+          },
+          {
+            type: "tool",
+            id: "request",
+            name: "ask_clarification",
+            content: "是否确认？",
+            tool_call_id: "q",
+            artifact: {
+              human_input: {
+                version: 1,
+                kind: "human_input_request",
+                source: "ask_clarification",
+                request_id: "request",
+                question: "是否确认？",
+                input_mode: "free_text",
+              },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
+  await expect(
+    page.getByRole("heading", { name: "绩效汇报大纲" }),
+  ).toBeVisible();
+  const card = page.getByTestId("human-input-card");
+  await expect(card.getByText("是否确认？")).toBeVisible();
+  await expect(card.getByRole("textbox")).toBeEnabled();
+});
+
 test("repeated PPT turns survive partial snapshots, navigation and reload with separate files", async ({
   page,
 }) => {

@@ -2,6 +2,8 @@ import type { AIMessage, Message } from "@langchain/langgraph-sdk";
 
 import { stripLegacyCitationArtifacts } from "@/core/citations/legacy";
 
+import { extractHumanInputRequest } from "./human-input";
+
 interface GenericMessageGroup<T = string> {
   type: T;
   id: string | undefined;
@@ -35,7 +37,10 @@ const HIDDEN_CONTROL_MESSAGE_NAMES = new Set([
   "todo_completion_reminder",
 ]);
 
-export function getMessageGroups(messages: Message[]): MessageGroup[] {
+export function getMessageGroups(
+  messages: Message[],
+  isLoading = false,
+): MessageGroup[] {
   if (messages.length === 0) {
     return [];
   }
@@ -57,11 +62,11 @@ export function getMessageGroups(messages: Message[]): MessageGroup[] {
     return null;
   }
 
-  for (const [messageIndex, message] of messages.entries()) {
-    if (isHiddenFromUIMessage(message)) {
-      continue;
-    }
-
+  const visible = messages.filter(
+    (message) => message.type !== "system" && !isHiddenFromUIMessage(message),
+  );
+  const entries = visible.entries();
+  for (const [messageIndex, message] of entries) {
     // Provider-created messages normally carry an id. Keep a unique UI-only
     // fallback for legacy/replayed messages without one; otherwise two
     // consecutive terminal responses share React's `undefined` key and one
@@ -133,10 +138,43 @@ export function getMessageGroups(messages: Message[]): MessageGroup[] {
       // panel above the bubble paints the identical reasoning a second time
       // (#3868). Intermediate reasoning (no content) and tool-calling steps
       // still belong in the processing group.
+      const next = visible[messageIndex + 1];
+      // Older checkpoints stamped even completed answers as progress. Require
+      // a normal provider stop and a settled turn boundary to recover them.
+      const settledAnswer =
+        (next?.type === "human" || (!next && !isLoading)) &&
+        (message.response_metadata?.finish_reason === "stop" ||
+          message.response_metadata?.stop_reason === "end_turn");
+      const [call] = message.tool_calls ?? [];
+      const clarification =
+        call?.name === "ask_clarification" &&
+        message.tool_calls?.length === 1 &&
+        next?.type === "tool" &&
+        next.tool_call_id === call.id
+          ? extractHumanInputRequest(next)
+          : null;
+      // A structured question may be preceded by a separate outline or
+      // explanation. Render that text once alongside its confirmation card.
+      const body = extractContentFromMessage(message);
+      if (
+        next &&
+        clarification &&
+        body &&
+        body !== clarification.question &&
+        body !== clarification.context
+      ) {
+        groups.push({
+          id: next.id ?? `ui-message-group-${messageIndex + 1}`,
+          type: "assistant:clarification",
+          messages: [message, next],
+        });
+        entries.next(); // The card already owns both the result and its preface.
+        continue;
+      }
       const becomesAssistantBubble =
-        hasContent(message) &&
+        !!body &&
         !hasToolCalls(message) &&
-        !isProcessingMessage(message);
+        (!isProcessingMessage(message) || settledAnswer);
 
       // File publication is a tool step just like generation. Keep its text
       // and usage inside processing; the list places its files after the answer.
