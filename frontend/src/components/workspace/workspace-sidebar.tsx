@@ -20,17 +20,17 @@ export function WorkspaceSidebar({
   workspaceApps,
   ...props
 }: React.ComponentProps<typeof Sidebar> & { workspaceApps: WorkspaceApp[] }) {
-  const { open: isSidebarOpen } = useSidebar();
+  const { open: isSidebarOpen, isMobile } = useSidebar();
   return (
     <>
       <Sidebar variant="sidebar" collapsible="icon" {...props}>
         <SidebarHeader className="py-0">
           <WorkspaceHeader />
         </SidebarHeader>
-        <SidebarContent>
+        <SidebarContent className="overflow-hidden">
           <WorkspaceNavChatList workspaceApps={workspaceApps} />
           <WorkspaceChannelsList />
-          {isSidebarOpen && <RecentChatList />}
+          {(isMobile || isSidebarOpen) && <RecentChatList />}
         </SidebarContent>
         <SidebarFooter>
           <WorkspaceNavMenu workspaceApps={workspaceApps} />

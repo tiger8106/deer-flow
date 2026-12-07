@@ -86,6 +86,7 @@ export function RecentChatList() {
     [infiniteThreads],
   );
 
+  const listRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const element = sentinelRef.current;
@@ -98,7 +99,7 @@ export function RecentChatList() {
           void fetchNextPage();
         }
       },
-      { rootMargin: "120px 0px 120px 0px" },
+      { root: listRef.current, rootMargin: "120px 0px 120px 0px" },
     );
     observer.observe(element);
     return () => observer.disconnect();
@@ -216,13 +217,16 @@ export function RecentChatList() {
   }
   return (
     <>
-      <SidebarGroup>
+      <SidebarGroup className="min-h-0 flex-1">
         <SidebarGroupLabel>
           {env.NEXT_PUBLIC_STATIC_WEBSITE_ONLY !== "true"
             ? t.sidebar.recentChats
             : t.sidebar.demoChats}
         </SidebarGroupLabel>
-        <SidebarGroupContent className="group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0">
+        <SidebarGroupContent
+          ref={listRef}
+          className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain"
+        >
           <SidebarMenu>
             <div className="flex w-full flex-col gap-1">
               {threads.map((thread) => {

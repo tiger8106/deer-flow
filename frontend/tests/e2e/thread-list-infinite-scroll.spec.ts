@@ -51,28 +51,49 @@ test.describe("Thread list infinite scroll (issue #3482)", () => {
     });
   });
 
-  test("sidebar recent chats loads more threads when scrolling to the bottom", async ({
-    page,
-  }) => {
-    mockLangGraphAPI(page, { threads: THREADS });
+  for (const width of [1024, 390]) {
+    test(`sidebar keeps navigation fixed while recent chats paginate at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 640 });
+      mockLangGraphAPI(page, { threads: THREADS });
+      await page.goto("/workspace/chats/new");
+      if (width === 390) {
+        // Hydration replaces the server-rendered desktop sidebar with a sheet.
+        await expect(page.locator("[data-slot='sidebar-inner']")).toHaveCount(
+          0,
+        );
+        await page.locator("[data-sidebar='trigger']:visible").first().click();
+      }
 
-    await page.goto("/workspace/chats/new");
+      const sidebar = page.locator("[data-sidebar='sidebar']");
+      const chats = sidebar.locator("a[href='/workspace/chats']");
+      const label = sidebar.getByText("Recent chats", { exact: true });
+      const first = sidebar.getByText("Conversation 001", { exact: true });
+      await expect(first).toBeInViewport();
+      await expect(chats).toBeInViewport();
+      await expect(sidebar.getByText(SECOND_PAGE_FIRST)).toHaveCount(0);
+      const navTop = await chats.evaluate(
+        (el) => el.getBoundingClientRect().top,
+      );
+      const labelTop = await label.evaluate(
+        (el) => el.getBoundingClientRect().top,
+      );
 
-    // The 50th thread (end of first page) appears in the sidebar.
-    await expect(page.getByText(FIRST_PAGE_LAST).first()).toBeVisible({
-      timeout: 15_000,
+      await sidebar
+        .getByTestId("recent-chat-list-sentinel")
+        .scrollIntoViewIfNeeded();
+
+      await expect(sidebar.getByText(SECOND_PAGE_FIRST)).toBeAttached();
+      await expect(first).not.toBeInViewport();
+      expect(await chats.evaluate((el) => el.getBoundingClientRect().top)).toBe(
+        navTop,
+      );
+      expect(await label.evaluate((el) => el.getBoundingClientRect().top)).toBe(
+        labelTop,
+      );
     });
-    // The 51st has not been fetched yet.
-    await expect(page.getByText(SECOND_PAGE_FIRST)).toHaveCount(0);
-
-    // Scroll the sidebar sentinel into view to trigger the next page.
-    const sentinel = page.getByTestId("recent-chat-list-sentinel");
-    await sentinel.scrollIntoViewIfNeeded();
-
-    await expect(page.getByText(SECOND_PAGE_FIRST).first()).toBeVisible({
-      timeout: 15_000,
-    });
-  });
+  }
 
   test("chats list page does NOT auto-paginate while a search filter is active", async ({
     page,
