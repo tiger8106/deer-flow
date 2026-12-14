@@ -14,6 +14,7 @@ DeerFlow is a LangGraph-based AI super agent system with a full-stack architectu
 
 **Runtime**:
 - `make dev`, Docker dev, and production all run the agent runtime in Gateway via `RunManager` + `run_agent()` + `StreamBridge` (`packages/harness/deerflow/runtime/`). Nginx exposes that runtime at `/api/langgraph/*` and rewrites it to Gateway's native `/api/*` routers.
+- Live updates belong to the current run. Only the owning gateway accepts them. Keep the queue private to its event loop, drain it before the next lead model call or continue from the final checkpoint, and close admission before finalizing. The server-only `run_supplement` flag marks a visible user message within the same turn. Never split a tool call from its results or start a second billed run to apply an update.
 - Scheduled-task executions must reuse that same Gateway run lifecycle. The scheduler may decide *when* work runs, but it must dispatch through the existing run path rather than introducing a parallel execution stack.
 
 **Project Structure**:

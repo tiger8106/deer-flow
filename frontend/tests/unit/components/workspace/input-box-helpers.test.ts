@@ -79,7 +79,7 @@ describe("parseCompactCommand", () => {
 });
 
 describe("getInputSubmitAction", () => {
-  it("handles /goal commands before the streaming stop shortcut", () => {
+  it("handles /goal commands before the streaming updates", () => {
     expect(
       getInputSubmitAction({
         text: "/goal ",
@@ -89,7 +89,7 @@ describe("getInputSubmitAction", () => {
     ).toEqual({ kind: "goal", command: { kind: "status" } });
   });
 
-  it("handles /goal set commands before the streaming stop shortcut", () => {
+  it("handles /goal set commands before the streaming updates", () => {
     expect(
       getInputSubmitAction({
         text: "/goal finish the work",
@@ -102,14 +102,20 @@ describe("getInputSubmitAction", () => {
     });
   });
 
-  it("keeps ordinary streaming submits as stop", () => {
+  it("sends ordinary streaming submits as updates", () => {
     expect(
       getInputSubmitAction({
         text: "hello",
         fileCount: 0,
         status: "streaming",
       }),
-    ).toEqual({ kind: "stop" });
+    ).toEqual({ kind: "supplement" });
+    expect(
+      getInputSubmitAction({ text: "", fileCount: 1, status: "streaming" }),
+    ).toEqual({ kind: "supplement" });
+    expect(
+      getInputSubmitAction({ text: " ", fileCount: 0, status: "streaming" }),
+    ).toEqual({ kind: "empty" });
   });
 
   it("does not treat /goal text with attachments as a goal command", () => {

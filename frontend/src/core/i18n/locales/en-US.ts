@@ -253,6 +253,12 @@ export const enUS: Translations = {
         icon: SparklesIcon,
       },
     ],
+    supplementPlaceholder: "Add instructions for the next step",
+    sendSupplement: "Send update",
+    stopRun: "Stop generating",
+    updatePending: "Update queued for the next step",
+    updateFailed: "Update not delivered. Your draft is saved. Check the task status and retry.",
+    updateLimit: "Update limit reached. Send after this run finishes.",
     pleaseWaitStreaming: "Please wait for the current response to finish.",
   },
 

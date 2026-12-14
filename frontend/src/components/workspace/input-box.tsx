@@ -1,7 +1,7 @@
 "use client";
 
 import type { Message } from "@langchain/langgraph-sdk";
-import { useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ChatStatus } from "ai";
 import {
   CheckIcon,
@@ -26,6 +26,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
   type ClipboardEvent,
   type FormEvent,
@@ -76,6 +77,7 @@ import { useAuth } from "@/core/auth/AuthProvider";
 import { getBackendBaseURL } from "@/core/config";
 import { useI18n } from "@/core/i18n/hooks";
 import { polishInputDraft } from "@/core/input-polish/api";
+import { displayText } from "@/core/messages/display-text";
 import { hasOpenHumanInputRequest } from "@/core/messages/human-input";
 import { isHiddenFromUIMessage } from "@/core/messages/utils";
 import { useModels } from "@/core/models/hooks";
@@ -88,6 +90,8 @@ import { useSuggestionsConfig } from "@/core/suggestions/hooks";
 import type { AgentThreadContext, GoalState } from "@/core/threads";
 import { compactThreadContext } from "@/core/threads/api";
 import { useComposerDraft } from "@/core/threads/composer-drafts";
+import { subscribeRunClock } from "@/core/threads/run-clock";
+import { activeRunId, sendSupplement } from "@/core/threads/supplements";
 import { threadTokenUsageQueryKey } from "@/core/threads/token-usage";
 import { textOfMessage } from "@/core/threads/utils";
 import {
@@ -228,6 +232,8 @@ export type InputBoxSubmitOptions = {
   runContext?: Record<string, unknown>;
 };
 
+type PendingUpdate = { id: string; preview: string };
+
 type VoiceRecognitionStartOptions = {
   focusAfterStart?: boolean;
 };
@@ -338,20 +344,23 @@ export function InputBox({
   const { locale, t } = useI18n();
   const { user } = useAuth();
   const quota = useMyQuota(user?.system_role === "user");
-  const inputPlaceholder = buildQuotaPlaceholder(
-    quota.data,
-    user?.system_role,
-    t.inputBox.placeholder,
-    t.inputBox.quotaRemaining,
-    t.inputBox.quotaUnlimited,
-    {
-      day: t.inputBox.quotaPeriodDay,
-      week: t.inputBox.quotaPeriodWeek,
-      month: t.inputBox.quotaPeriodMonth,
-      year: t.inputBox.quotaPeriodYear,
-    },
-    t.inputBox.quotaWindow,
-  );
+  const inputPlaceholder =
+    status === "streaming"
+      ? t.inputBox.supplementPlaceholder
+      : buildQuotaPlaceholder(
+          quota.data,
+          user?.system_role,
+          t.inputBox.placeholder,
+          t.inputBox.quotaRemaining,
+          t.inputBox.quotaUnlimited,
+          {
+            day: t.inputBox.quotaPeriodDay,
+            week: t.inputBox.quotaPeriodWeek,
+            month: t.inputBox.quotaPeriodMonth,
+            year: t.inputBox.quotaPeriodYear,
+          },
+          t.inputBox.quotaWindow,
+        );
   const workspaceApps = useWorkspaceApps();
   const chatInputApps = workspaceApps.filter((app) => app.chatInput);
   const queryClient = useQueryClient();
@@ -359,6 +368,24 @@ export function InputBox({
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const { models } = useModels();
   const { thread, isMock } = useThread();
+  const [sendingUpdate, setSendingUpdate] = useState(false);
+  const sendingUpdateRef = useRef(false);
+  const runId = useSyncExternalStore(
+    subscribeRunClock,
+    () => (status === "streaming" ? activeRunId(threadId) : null),
+    () => null,
+  );
+  const updatesKey = useMemo(
+    () => ["pending-updates", threadId, runId],
+    [threadId, runId],
+  );
+  const { data: queued = [] } = useQuery<PendingUpdate[]>({
+    queryKey: updatesKey,
+    queryFn: skipToken,
+  });
+  const pending = queued.filter(
+    ({ id }) => !thread.messages.some((msg) => msg.id === id),
+  );
   const editor = usePromptInputController();
   const { attachments, textInput } = editor;
   const acceptDraft = useComposerDraft(draftKey, editor);
@@ -898,7 +925,7 @@ export function InputBox({
   ]);
 
   const submitThreadMessage = useCallback(
-    (message: PromptInputMessage) => {
+    (message: PromptInputMessage, supplement = false) => {
       const files = message.files.flatMap((file) =>
         file.file instanceof File ? [file.file] : [],
       );
@@ -929,6 +956,44 @@ export function InputBox({
       setFollowupsHidden(false);
       setFollowupsLoading(false);
       const quotes = sidecar?.conversationQuotes ?? [];
+      if (supplement) {
+        // Conversation quotes have a separate hidden context in a new turn.
+        if (quotes.length) {
+          toast.info(t.inputBox.pleaseWaitStreaming);
+          return Promise.reject(new Error("pending_quotes"));
+        }
+        if (sendingUpdateRef.current)
+          return Promise.reject(new Error("already_sending"));
+        if (!runId) {
+          toast.error(t.inputBox.updateFailed);
+          return Promise.reject(new Error("run_unavailable"));
+        }
+        sendingUpdateRef.current = true;
+        setSendingUpdate(true);
+        return sendSupplement(threadId, runId, message)
+          .then((id) => {
+            const preview = displayText(
+              message.text.trim() || files.map((file) => file.name).join(", "),
+            ).slice(0, 160);
+            queryClient.setQueryData<PendingUpdate[]>(updatesKey, (items) => [
+              ...(items ?? []),
+              { id, preview },
+            ]);
+            acceptDraft();
+          })
+          .catch((error: unknown) => {
+            toast.error(
+              error instanceof Error && error.message === "supplement_429"
+                ? t.inputBox.updateLimit
+                : t.inputBox.updateFailed,
+            );
+            throw error;
+          })
+          .finally(() => {
+            sendingUpdateRef.current = false;
+            setSendingUpdate(false);
+          });
+      }
       const quoteIds = quotes.map((quote) => quote.id);
       const quoteContexts = quotes.map((quote) => quote.context);
       const extensionRunContext =
@@ -988,6 +1053,13 @@ export function InputBox({
     },
     [
       acceptDraft,
+      runId,
+      threadId,
+      queryClient,
+      updatesKey,
+      t.inputBox.updateLimit,
+      t.inputBox.updateFailed,
+      t.inputBox.pleaseWaitStreaming,
       context,
       composerExtensions,
       onContextChange,
@@ -1004,18 +1076,6 @@ export function InputBox({
 
   const handleSubmit = useCallback(
     async (message: PromptInputMessage) => {
-      const currentQuota =
-        user?.system_role === "user"
-          ? ((await quota.refetch()).data ?? quota.data)
-          : undefined;
-      if (isQuotaExhausted(currentQuota)) {
-        toast.error(t.inputBox.quotaExhausted);
-        return Promise.reject(new Error("quota_exhausted"));
-      }
-      if (status === "streaming") {
-        toast.info(t.inputBox.pleaseWaitStreaming);
-        return Promise.reject(new Error("streaming"));
-      }
       abortVoiceInput();
       const messageWithSlashSkill = selectedSlashSkill
         ? {
@@ -1028,6 +1088,24 @@ export function InputBox({
         fileCount: messageWithSlashSkill.files.length,
         status,
       });
+      if (submitAction.kind === "empty") return;
+      if (submitAction.kind === "supplement") {
+        await submitThreadMessage(messageWithSlashSkill, true);
+        if (selectedSlashSkill) setSelectedSlashSkill(null);
+        return;
+      }
+      const currentQuota =
+        user?.system_role === "user"
+          ? ((await quota.refetch()).data ?? quota.data)
+          : undefined;
+      if (isQuotaExhausted(currentQuota)) {
+        toast.error(t.inputBox.quotaExhausted);
+        return Promise.reject(new Error("quota_exhausted"));
+      }
+      if (status === "streaming") {
+        toast.info(t.inputBox.pleaseWaitStreaming);
+        return Promise.reject(new Error("streaming"));
+      }
       if (submitAction.kind === "goal") {
         promptHistoryIndexRef.current = null;
         promptHistoryDraftRef.current = "";
@@ -1048,13 +1126,6 @@ export function InputBox({
       if (submitAction.kind === "compact") {
         return handleCompactCommand();
       }
-      if (submitAction.kind === "stop") {
-        onStop?.();
-        return;
-      }
-      if (submitAction.kind === "empty") {
-        return;
-      }
       await submitThreadMessage(messageWithSlashSkill);
       if (selectedSlashSkill) {
         setSelectedSlashSkill(null);
@@ -1064,7 +1135,6 @@ export function InputBox({
       abortVoiceInput,
       handleCompactCommand,
       handleGoalCommand,
-      onStop,
       selectedSlashSkill,
       status,
       submitThreadMessage,
@@ -1158,7 +1228,7 @@ export function InputBox({
       ),
     [thread.messages],
   );
-  const composerLocked = isComposerDisabled || polishingInput;
+  const composerLocked = isComposerDisabled || polishingInput || sendingUpdate;
   const inputPolishUndoAvailable =
     !polishingInput &&
     inputPolishUndo !== null &&
@@ -1982,6 +2052,17 @@ export function InputBox({
           </div>
         )}
         <PromptInputHeader className="flex-wrap px-3 pt-3 pb-0 empty:hidden">
+          {runId && pending.length > 0 && (
+            <div
+              role="status"
+              className="text-muted-foreground bg-muted/60 w-full min-w-0 rounded-lg px-3 py-2 text-xs"
+            >
+              {t.inputBox.updatePending} ({pending.length})
+              <div className="text-foreground mt-1 truncate">
+                {pending.at(-1)?.preview}
+              </div>
+            </div>
+          )}
           <PromptInputAttachments className="contents p-0">
             {(attachment) => (
               <div className="max-w-60">
@@ -2481,17 +2562,37 @@ export function InputBox({
                 </ModelSelectorList>
               </ModelSelectorContent>
             </ModelSelector>
+            {status === "streaming" && (
+              <PromptInputSubmit
+                type="button"
+                aria-label={t.inputBox.stopRun}
+                title={t.inputBox.stopRun}
+                className="rounded-full"
+                variant="outline"
+                status="streaming"
+                onClick={() => onStop?.()}
+              />
+            )}
             <PromptInputSubmit
               className="rounded-full"
-              disabled={composerLocked}
-              variant="outline"
-              status={status}
-              onClick={(e) => {
-                if (status === "streaming") {
-                  e.preventDefault();
-                  onStop?.();
-                }
-              }}
+              disabled={
+                composerLocked ||
+                (status === "streaming" &&
+                  !textInput.value.trim() &&
+                  !attachmentParts.length)
+              }
+              variant={status === "streaming" ? "default" : "outline"}
+              status={
+                sendingUpdate
+                  ? "submitted"
+                  : status === "streaming"
+                    ? "ready"
+                    : status
+              }
+              {...(status === "streaming" && {
+                "aria-label": t.inputBox.sendSupplement,
+                title: t.inputBox.sendSupplement,
+              })}
             />
           </PromptInputTools>
         </PromptInputFooter>

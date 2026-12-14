@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from typing import Any, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
@@ -25,6 +26,7 @@ from app.gateway.deps import get_checkpointer, get_current_user, get_feedback_re
 from app.gateway.pagination import trim_message_page, trim_run_message_page
 from app.gateway.services import sse_consumer, start_run, wait_for_run_completion
 from deerflow.runtime import RunRecord, RunStatus, serialize_channel_values_for_api
+from deerflow.uploads.manager import get_uploads_dir, is_upload_staging_file, upload_virtual_path, validate_upload_destination
 from deerflow.utils.messages import ORIGINAL_USER_CONTENT_KEY, get_original_user_content_text, message_to_text
 from deerflow.workspace_changes import get_workspace_changes_response
 
@@ -495,6 +497,44 @@ async def get_run(thread_id: str, run_id: str, request: Request) -> RunResponse:
     if record is None or record.thread_id != thread_id:
         raise HTTPException(status_code=404, detail=f"Run {run_id} not found")
     return _record_to_response(record)
+
+
+class RunSupplementRequest(BaseModel):
+    message_id: UUID
+    text: str = Field(default="", max_length=32000)
+    filenames: list[str] = Field(default_factory=list, max_length=100)
+
+
+@router.post("/{thread_id}/runs/{run_id}/supplements", status_code=202)
+@require_permission("runs", "create", owner_check=True, require_existing=True)
+async def supplement_run(thread_id: str, run_id: str, body: RunSupplementRequest, request: Request) -> dict[str, str]:
+    """Queue an update for the next lead model step without starting another run."""
+    user_id = str(request.state.auth.user.id)
+    record = await get_run_manager(request).get(run_id, user_id=user_id)
+    if record is None or record.thread_id != thread_id or record.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Run not found")
+    queue = record.supplements
+    message_id = f"supplement-{run_id}-{body.message_id}"
+    if record.store_only or record.finalizing or record.abort_event.is_set() or queue.closed or record.status not in (RunStatus.pending, RunStatus.running):
+        raise HTTPException(status_code=409, detail="Run is no longer accepting updates")
+    if not body.text.strip() and not body.filenames:
+        raise HTTPException(status_code=422, detail="An update needs text or an attachment")
+    files = []
+    if body.filenames:
+        base = get_uploads_dir(thread_id, user_id=user_id)
+        for name in dict.fromkeys(body.filenames):
+            try:
+                path = validate_upload_destination(base, name)
+                if path.name != name or is_upload_staging_file(name) or not path.is_file():
+                    raise ValueError
+                files.append({"filename": name, "size": path.stat().st_size, "path": upload_virtual_path(name), "status": "uploaded"})
+            except (OSError, ValueError):
+                raise HTTPException(status_code=422, detail="Invalid attachment") from None
+    try:
+        queue.add(message_id, body.text.strip(), files)
+    except ValueError:
+        raise HTTPException(status_code=429, detail="Run update limit reached") from None
+    return {"id": message_id, "status": "queued"}
 
 
 @router.post("/{thread_id}/runs/{run_id}/cancel")

@@ -847,3 +847,51 @@ def test_cancel_rollback_restores_pre_run_checkpoint(isolated_app):
         assert after.status_code == 200, after.text
         assert after.json()["values"]["title"] == "Before rollback"
         assert after.json()["values"]["messages"] == [{"type": "human", "content": "before"}]
+
+
+def test_owner_can_steer_active_run_through_http(isolated_app):
+    """The authenticated creator can steer a live task without replacing its run."""
+    from langchain.agents import create_agent
+    from starlette.testclient import TestClient
+
+    from deerflow.agents.middlewares.run_supplement_middleware import RunSupplementMiddleware
+
+    controller = _RunController()
+
+    async def research() -> str:
+        """Wait for data."""
+        controller.started.set()
+        while not controller.release.is_set():
+            await asyncio.sleep(0.02)
+        return "Research complete"
+
+    def factory(*, config):
+        model = FakeToolCallingModel(
+            responses=[
+                AIMessage(content="", tool_calls=[{"name": "research", "args": {}, "id": "call-1"}]),
+                AIMessage(content="Updated"),
+            ],
+        )
+        return create_agent(model, tools=[research], middleware=[RunSupplementMiddleware()])
+
+    with patch("app.gateway.services.resolve_agent_factory", return_value=factory), TestClient(isolated_app) as client:
+        csrf = _register_user(client)
+        headers = {"X-CSRF-Token": csrf}
+        thread_id = _create_thread(client, csrf)
+        runs = f"/api/threads/{thread_id}/runs"
+        created = client.post(runs, json=_run_body(), headers=headers)
+        assert created.status_code == 200, created.text
+        run_id = created.json()["run_id"]
+        assert controller.started.wait(5)
+        url = f"{runs}/{run_id}/supplements"
+        update = {"message_id": str(uuid.uuid4()), "text": "Add a comparison"}
+        try:
+            response = client.post(url, json=update, headers=headers)
+            assert response.status_code == 202, response.text
+        finally:
+            controller.release.set()
+        _wait_for_status(client, thread_id, run_id, "success")
+        assert client.post(url, json={**update, "message_id": str(uuid.uuid4())}, headers=headers).status_code == 409
+        assert len(client.get(runs).json()) == 1
+        history = client.get(f"/api/threads/{thread_id}/messages/page").json()["data"]
+        assert [row["content"]["id"] for row in history if row["content"].get("additional_kwargs", {}).get("run_supplement")] == [response.json()["id"]]

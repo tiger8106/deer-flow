@@ -239,6 +239,12 @@ export const zhCN: Translations = {
         icon: SparklesIcon,
       },
     ],
+    supplementPlaceholder: "可随时补充要求，智能体将在下一步调整",
+    sendSupplement: "发送补充要求",
+    stopRun: "停止生成",
+    updatePending: "已收到补充，等待下一步处理",
+    updateFailed: "补充未送达，已保留草稿。请检查任务状态后重试。",
+    updateLimit: "本轮补充已达上限，请等本轮结束后发送。",
     pleaseWaitStreaming: "请等待当前响应完成。",
   },
 

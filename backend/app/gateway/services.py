@@ -150,6 +150,10 @@ def normalize_input(raw_input: dict[str, Any] | None) -> dict[str, Any]:
                     ) from exc
             else:
                 converted.append(msg)
+        # Only the live run endpoint may mark a message as part of an existing turn.
+        for message in converted:
+            if isinstance(message, BaseMessage):
+                message.additional_kwargs.pop("run_supplement", None)
         return {**raw_input, "messages": converted}
     return raw_input
 
@@ -640,7 +644,7 @@ async def start_run(
                     kwargs={"input": body.input, "config": redact_config_secrets(body.config)},
                     multitask_strategy=body.multitask_strategy,
                     model_name=model_name,
-                    user_id=owner_user_id,
+                    user_id=owner_user_id or (str(user.id) if user is not None else None),
                 )
         except ConflictError as exc:
             await get_run_policy_client().release(admission, reason="run_conflict")

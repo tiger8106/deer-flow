@@ -184,6 +184,12 @@ export interface Translations {
           type: "separator";
         }
     )[];
+    supplementPlaceholder: string;
+    sendSupplement: string;
+    stopRun: string;
+    updatePending: string;
+    updateFailed: string;
+    updateLimit: string;
     pleaseWaitStreaming: string;
   };
 

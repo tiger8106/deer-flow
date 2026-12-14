@@ -715,7 +715,7 @@ export function stripUploadedFilesTag(content: string): string {
     .replace(/^\s*--- BEGIN USER INPUT ---\s*/i, "")
     .replace(/\s*--- END USER INPUT ---\s*$/i, "")
     .replace(
-      /(?:<|&lt;)\s*(uploaded_files|slash_skill_activation)\s*(?:>|&gt;)[\s\S]*?(?:<|&lt;)\s*\/\s*\1\s*(?:>|&gt;)/gi,
+      /(?:<|&lt;)\s*(uploaded_files|slash_skill_activation|run_supplement)\s*(?:>|&gt;)[\s\S]*?(?:<|&lt;)\s*\/\s*\1\s*(?:>|&gt;)/gi,
       "",
     )
     .trim();

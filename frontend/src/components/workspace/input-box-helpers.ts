@@ -20,7 +20,7 @@ export type GoalCommand =
 export type InputSubmitAction =
   | { kind: "goal"; command: GoalCommand }
   | { kind: "compact" }
-  | { kind: "stop" }
+  | { kind: "supplement" }
   | { kind: "empty" }
   | { kind: "message" };
 
@@ -216,13 +216,10 @@ export function getInputSubmitAction({
   if (parseCompactCommand(text) && fileCount === 0) {
     return { kind: "compact" };
   }
-  if (status === "streaming") {
-    return { kind: "stop" };
-  }
   if (!text.trim() && fileCount === 0) {
     return { kind: "empty" };
   }
-  return { kind: "message" };
+  return status === "streaming" ? { kind: "supplement" } : { kind: "message" };
 }
 
 export async function readGoalResponseError(

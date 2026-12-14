@@ -341,6 +341,7 @@ async def run_agent(
         if journal is not None:
             runtime_ctx["__run_journal"] = journal
         _install_runtime_context(config, runtime_ctx)
+        runtime_ctx["__run_supplements"] = record.supplements
         runtime = Runtime(context=cast(Any, runtime_ctx), store=store)
         config.setdefault("configurable", {})["__pregel_runtime"] = runtime
 
@@ -505,6 +506,11 @@ async def run_agent(
         # 7. Stream the requested turn, then optionally continue hidden goal turns.
         await _stream_once(graph_input, initial_runnable_config)
         while not record.abort_event.is_set() and not llm_error_fallback_message and (journal is None or not journal.had_llm_error_fallback):
+            # A correction can arrive after the last before_model hook, even during
+            # final token streaming. Continue from the same checkpoint and journal.
+            if record.supplements.pending:
+                await _stream_once({"messages": record.supplements.drain()}, _continuation_runnable_config())
+                continue
             continuation_input = await _prepare_goal_continuation_input(
                 bridge=bridge,
                 checkpointer=checkpointer,
@@ -515,10 +521,14 @@ async def run_agent(
                 evaluator_model_factory=_get_goal_evaluator_model,
                 abort_event=record.abort_event,
             )
+            if record.supplements.pending:
+                continue
             if continuation_input is None or record.abort_event.is_set():
                 break
             await _stream_once(continuation_input, _continuation_runnable_config())
 
+        # No await between the last queue check and closing admission.
+        record.supplements.closed = True
         # 8. Final status
         if record.abort_event.is_set():
             await run_manager.set_finalizing(run_id, True)
@@ -583,6 +593,7 @@ async def run_agent(
         )
 
     finally:
+        record.supplements.closed = True
         # Persist any subagent step events still buffered (#3779) — including on
         # abort/exception paths, where the stream loop broke before its own flush.
         if subagent_events is not None:

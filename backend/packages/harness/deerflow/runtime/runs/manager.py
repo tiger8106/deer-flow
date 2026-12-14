@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import IntegrityError as SAIntegrityError
 
+from deerflow.runtime.supplements import RunSupplements
 from deerflow.utils.time import now_iso as _now_iso
 
 from .schemas import DisconnectMode, RunStatus
@@ -176,6 +177,7 @@ class RunRecord:
     last_ai_message: str | None = None
     first_human_message: str | None = None
     finalizing: bool = False
+    supplements: RunSupplements = field(default_factory=RunSupplements, repr=False)
     owner_worker_id: str | None = None
     lease_expires_at: str | None = None
 

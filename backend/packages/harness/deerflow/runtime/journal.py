@@ -106,6 +106,7 @@ class RunJournal(BaseCallbackHandler):
         # Convenience fields
         self._last_ai_msg: str | None = None
         self._first_human_msg: str | None = None
+        self._recorded_supplements: set[str] = set()
         self._msg_count = 0
         self._had_llm_error_fallback = False
         self._llm_error_fallback_message: str | None = None
@@ -221,7 +222,7 @@ class RunJournal(BaseCallbackHandler):
         if caller == "lead_agent" and not self._first_human_msg and messages:
             for batch in reversed(messages):
                 for m in reversed(batch):
-                    if _should_persist_human_input_message(m):
+                    if _should_persist_human_input_message(m) and not m.additional_kwargs.get("run_supplement"):
                         self.set_first_human_message(m.text)
                         self._put(
                             event_type="llm.human.input",
@@ -233,6 +234,22 @@ class RunJournal(BaseCallbackHandler):
                         break
                 if self._first_human_msg:
                     break
+
+        # Repeated model requests include the whole history. Persist each live
+        # update once, without replacing the original run input.
+        if caller == "lead_agent":
+            for batch in messages:
+                for message in batch:
+                    if (
+                        isinstance(message, HumanMessage)
+                        and message.additional_kwargs.get("run_supplement")
+                        and message.id
+                        and message.id.startswith(f"supplement-{self.run_id}-")
+                        and message.id not in self._recorded_supplements
+                    ):
+                        self._recorded_supplements.add(message.id)
+                        self._put(event_type="llm.human.input", category="message", content=message.model_dump(), metadata={"caller": caller})
+                        self._record_message_summary(message, caller=caller)
 
     def on_llm_start(self, serialized: dict, prompts: list[str], *, run_id: UUID, parent_run_id: UUID | None = None, tags: list[str] | None = None, metadata: dict[str, Any] | None = None, **kwargs: Any) -> None:
         # Fallback: on_chat_model_start is preferred. This just tracks latency.
