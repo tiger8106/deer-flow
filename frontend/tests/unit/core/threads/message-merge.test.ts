@@ -10,6 +10,7 @@ import {
   getNextRunMessagesBeforeSeq,
   getNextThreadMessagesBeforeSeq,
   getOldestRunMessageSeq,
+  getPendingUsageMessages,
   getSupersededRunIds,
   getSummarizationMiddlewareMessages,
   getVisibleOptimisticMessages,
@@ -1194,4 +1195,71 @@ test("missing live steps are inserted before their next shared answer", () => {
       [nextHuman],
     ).map((message) => message.id),
   ).toEqual(["h", "r", "t", "a", "next"]);
+});
+
+test("thin checkpoints retain visible reasoning and metered usage, not stale answer text", () => {
+  const early = {
+    id: "call",
+    type: "ai",
+    content: "partial",
+    additional_kwargs: {
+      reasoning_content: "核对汇总。\n\n对比明细。",
+      unrelated: "old",
+    },
+    usage_metadata: { input_tokens: 10, output_tokens: 4, total_tokens: 14 },
+  } as Message;
+  const final = {
+    id: "call",
+    type: "ai",
+    content: "final",
+    additional_kwargs: {
+      reasoning_content: "",
+      presented_files: ["report.pdf"],
+    },
+  } as Message;
+  for (const merged of [
+    mergeLiveMessageSnapshots([early], [final]),
+    mergeMessages([early], [final], []),
+    mergeMessages([], [early, final], []),
+  ]) {
+    expect(merged).toEqual([
+      {
+        ...final,
+        additional_kwargs: {
+          ...final.additional_kwargs,
+          reasoning_content: "核对汇总。\n\n对比明细。",
+        },
+        usage_metadata: {
+          input_tokens: 10,
+          output_tokens: 4,
+          total_tokens: 14,
+        },
+      },
+    ]);
+  }
+  const hidden = {
+    ...early,
+    additional_kwargs: { reasoning_content: "private", hide_from_ui: true },
+  };
+  expect(mergeMessages([hidden], [final], [])).toEqual([final]);
+  const revised = {
+    ...final,
+    additional_kwargs: { reasoning_content: "revised" },
+  };
+  expect(mergeMessages([early], [revised], [])[0]?.additional_kwargs).toEqual(
+    revised.additional_kwargs,
+  );
+});
+
+test("compacted usage includes earlier steps only for the active turn", () => {
+  const earlier = { id: "a", type: "ai", content: "before" } as Message;
+  const human = { id: "h", type: "human", content: "question" } as Message;
+  const first = { id: "first", type: "ai", content: "step" } as Message;
+  const final = { id: "final", type: "ai", content: "answer" } as Message;
+  const merged = mergeMessages([earlier, human, first], [human, final], []);
+  expect(getPendingUsageMessages(merged, new Set())).toEqual([first, final]);
+  expect(getPendingUsageMessages(merged, new Set(["message:first"]))).toEqual([
+    final,
+  ]);
+  expect(getPendingUsageMessages(merged, null)).toEqual([]);
 });

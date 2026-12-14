@@ -1,3 +1,5 @@
+import { displayText } from "./display-text";
+
 /** Presentation-only filtering: retain original messages for the agent and history. */
 export function isInternalToolCall(call: {
   name: string;
@@ -32,14 +34,16 @@ export function visibleProcessingText(text: string, streaming = false): string {
   const complete = streaming
     ? text.slice(0, Math.max(0, text.lastIndexOf("\n\n")))
     : text;
-  return complete
-    .replace(/```[\s\S]*?(?:```|$)/g, "")
-    .split(/\n\s*\n/)
-    .filter(
-      (paragraph) =>
-        !/```|`|(?:\/mnt\/|\/app\/|SKILL\.md|AGENTS\.md)|(?:tool_calls?|tool_choice|build_ppt|finish_ppt|python|typescript|javascript|JSON schema|OOXML|deck\.json)|(?:工具参数|工具调用|系统提示|技能文档|智能体技术|内部实现|调用工具|运行脚本|执行命令|参数格式|上下文窗口|模型接口|思考预算)/i.test(
-          paragraph,
-        ),
-    )
-    .join("\n\n");
+  return displayText(
+    complete
+      .replace(/```[\s\S]*?(?:```|$)/g, "")
+      .split(/\n\s*\n/)
+      .filter(
+        (paragraph) =>
+          !/```|`|(?:\/mnt\/|\/app\/|SKILL\.md|AGENTS\.md)|(?:tool_calls?|tool_choice|build_ppt|finish_ppt|python|typescript|javascript|JSON schema|OOXML|deck\.json)|(?:工具参数|工具调用|系统提示|技能文档|智能体技术|内部实现|调用工具|运行脚本|执行命令|参数格式|上下文窗口|模型接口|思考预算)/i.test(
+            paragraph,
+          ),
+      )
+      .join("\n\n"),
+  );
 }

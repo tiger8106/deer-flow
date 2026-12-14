@@ -43,6 +43,7 @@ import {
 } from "@/core/artifacts/utils";
 import { extractCitationSources } from "@/core/citations/sources";
 import { useI18n } from "@/core/i18n/hooks";
+import { displayText } from "@/core/messages/display-text";
 import { visibleProcessingText } from "@/core/messages/processing-display";
 import {
   extractContentFromMessage,
@@ -382,12 +383,15 @@ function MessageContent_({
 
   const contentToDisplay = useMemo(() => {
     if (isHuman) {
-      return rawContent ? stripUploadedFilesTag(rawContent) : "";
+      return rawContent ? displayText(stripUploadedFilesTag(rawContent)) : "";
     }
-    return rawContent ?? "";
+    return rawContent;
   }, [rawContent, isHuman]);
   const citationSources = useMemo(
-    () => (isHuman ? [] : extractCitationSources(contentToDisplay)),
+    () =>
+      isHuman
+        ? []
+        : extractCitationSources(displayText(contentToDisplay, true)),
     [contentToDisplay, isHuman],
   );
 
@@ -591,9 +595,9 @@ function RichFileCard({
           <Loader2Icon className="text-muted-foreground mt-0.5 size-4 shrink-0 animate-spin" />
           <span
             className="text-foreground truncate text-sm font-medium"
-            title={file.filename}
+            title={displayText(file.filename)}
           >
-            {file.filename}
+            {displayText(file.filename)}
           </span>
         </div>
         <div className="flex items-center justify-between gap-2">
@@ -619,7 +623,7 @@ function RichFileCard({
     return (
       <UploadedImagePreview
         src={fileUrl}
-        alt={file.filename}
+        alt={displayText(file.filename)}
         previewLabel={t.common.preview}
         className="h-32 w-auto max-w-60 object-cover transition-transform group-hover:scale-105"
       />
@@ -632,9 +636,9 @@ function RichFileCard({
         <FileIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
         <span
           className="text-foreground truncate text-sm font-medium"
-          title={file.filename}
+          title={displayText(file.filename)}
         >
-          {file.filename}
+          {displayText(file.filename)}
         </span>
       </div>
       <div className="flex items-center justify-between gap-2">

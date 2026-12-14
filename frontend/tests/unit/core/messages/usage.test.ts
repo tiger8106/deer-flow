@@ -1,7 +1,11 @@
 import type { Message } from "@langchain/langgraph-sdk";
 import { expect, test } from "@rstest/core";
 
-import { accumulateUsage, selectHeaderTokenUsage } from "@/core/messages/usage";
+import {
+  accumulateUsage,
+  nextHeaderUsage,
+  selectHeaderTokenUsage,
+} from "@/core/messages/usage";
 import {
   getAssistantTurnUsageMessages,
   getMessageGroups,
@@ -181,4 +185,40 @@ test("falls back to visible messages when backend usage is unavailable or zero",
     outputTokens: 5,
     totalTokens: 15,
   });
+});
+
+test("the header bridges a delayed aggregate without double counting or crossing threads", () => {
+  const base = { inputTokens: 85, outputTokens: 15, totalTokens: 100 };
+  const final = { inputTokens: 91, outputTokens: 19, totalTokens: 110 };
+  const step = {
+    type: "ai",
+    id: "step",
+    content: "",
+    usage_metadata: { input_tokens: 6, output_tokens: 4 },
+  } as Message;
+  const live = nextHeaderUsage(null, "A", base, [step], [step]);
+  expect(live.usage).toEqual(final);
+  const waiting = nextHeaderUsage(live, "A", base, [step], []);
+  expect(waiting.usage).toEqual(final);
+  expect(nextHeaderUsage(waiting, "A", base, [step], [step]).usage).toEqual(
+    final,
+  );
+  const followUp = { ...step, id: "next" };
+  const next = nextHeaderUsage(
+    waiting,
+    "A",
+    base,
+    [step, followUp],
+    [followUp],
+  );
+  expect(next.usage?.totalTokens).toBe(120);
+  expect(
+    nextHeaderUsage(next, "A", final, [step, followUp]).usage?.totalTokens,
+  ).toBe(120);
+  expect(nextHeaderUsage(waiting, "A", final, [step]).usage).toEqual(final);
+  expect(nextHeaderUsage(live, "A", final, [step], [step]).usage).toEqual(
+    final,
+  );
+  expect(nextHeaderUsage(live, "B", base, []).usage).toEqual(base);
+  expect(nextHeaderUsage(live, "B", null, []).usage).toBeNull();
 });

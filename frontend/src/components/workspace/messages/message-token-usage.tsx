@@ -3,6 +3,7 @@ import { CoinsIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/core/i18n/hooks";
+import { displayText } from "@/core/messages/display-text";
 import { accumulateUsage, formatTokenCount } from "@/core/messages/usage";
 import type { TokenDebugStep } from "@/core/messages/usage-model";
 import { cn } from "@/lib/utils";
@@ -113,7 +114,7 @@ export function MessageTokenUsageDebugList({
             <div className="min-w-0 flex-1 space-y-1">
               <div className="text-foreground flex items-center gap-2 text-xs font-medium">
                 <CoinsIcon className="text-muted-foreground size-3" />
-                <span className="truncate">{step.label}</span>
+                <span className="truncate">{displayText(step.label)}</span>
               </div>
               {step.secondaryLabels.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
@@ -123,7 +124,7 @@ export function MessageTokenUsageDebugList({
                       className="px-1.5 py-0 text-[10px] font-normal"
                       variant="secondary"
                     >
-                      {label}
+                      {displayText(label)}
                     </Badge>
                   ))}
                 </div>

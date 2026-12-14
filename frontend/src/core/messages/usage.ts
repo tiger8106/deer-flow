@@ -35,7 +35,10 @@ export function getUsageMetadata(message: Message): TokenUsage | null {
   return {
     inputTokens: usage.input_tokens ?? 0,
     outputTokens: usage.output_tokens ?? 0,
-    totalTokens: usage.total_tokens ?? 0,
+    totalTokens:
+      usage.total_tokens && usage.total_tokens > 0
+        ? usage.total_tokens
+        : (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0),
   };
 }
 
@@ -143,6 +146,58 @@ export function selectHeaderTokenUsage({
     return pendingUsage ? addUsage(backendUsage, pendingUsage) : backendUsage;
   }
   return accumulateUsage(messages);
+}
+
+export interface HeaderUsageSnapshot {
+  threadId?: string;
+  base: TokenUsage | null;
+  usage: TokenUsage | null;
+  firstPendingId?: string;
+  streaming: boolean;
+}
+
+// The thread endpoint reports settled runs. A final checkpoint and its
+// aggregate can arrive in either order. Pin the base of a live calculation
+// so the same response is never added on top of its own settled total.
+export function nextHeaderUsage(
+  previous: HeaderUsageSnapshot | null,
+  threadId: string | undefined,
+  backend: TokenUsage | null,
+  messages: Message[],
+  pendingMessages: Message[] = [],
+): HeaderUsageSnapshot {
+  const prior = previous?.threadId === threadId ? previous : null;
+  const streaming = pendingMessages.length > 0;
+  const firstPendingId = pendingMessages[0]?.id;
+  const waitingForServer =
+    prior?.usage &&
+    backend &&
+    prior.usage.totalTokens > backend.totalTokens &&
+    (prior.base?.totalTokens ?? 0) >= backend.totalTokens;
+
+  if (streaming) {
+    // A follow-up may start before the preceding total has been persisted.
+    // A resumed snapshot of the same turn must still use its original base.
+    const resumed =
+      prior?.streaming === true ||
+      (firstPendingId && firstPendingId === prior?.firstPendingId);
+    let base = backend;
+    if (resumed && prior?.base) base = prior.base;
+    else if (waitingForServer && prior?.firstPendingId) base = prior.usage;
+    const usage = selectHeaderTokenUsage({
+      backendUsage: base,
+      messages,
+      pendingMessages,
+    });
+    return { threadId, base, streaming, usage, firstPendingId };
+  }
+  if (prior && waitingForServer) return { ...prior, streaming: false };
+  return {
+    threadId,
+    base: backend,
+    streaming,
+    usage: selectHeaderTokenUsage({ backendUsage: backend, messages }),
+  };
 }
 
 /**

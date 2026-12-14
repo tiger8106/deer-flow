@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { type ClipboardSafeStreamdownProps } from "@/components/ai-elements/streamdown";
+import { displayText } from "@/core/messages/display-text";
 import {
   preprocessStreamdownMarkdown,
   streamdownPluginsWithoutRawHtml,
@@ -102,7 +103,7 @@ export function MarkdownContent({
   components: componentsFromProps,
 }: MarkdownContentProps) {
   const normalizedContent = useMemo(
-    () => preprocessStreamdownMarkdown(content),
+    () => preprocessStreamdownMarkdown(displayText(content, true)),
     [content],
   );
   const effectiveRehypePlugins = useMemo(() => {

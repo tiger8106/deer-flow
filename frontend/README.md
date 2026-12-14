@@ -159,8 +159,8 @@ at page width and retain the PDF viewer’s manual zoom controls.
 
 MIT License. See [LICENSE](../LICENSE) for details.
 
-Conversation history preserves the persisted position of reasoning and tool steps when checkpoint compaction retains only the surrounding human messages and answers. Live content updates replace shared messages in place.
+Conversation history preserves the persisted position of reasoning and tool steps when checkpoint compaction retains only the surrounding human messages and answers. Live updates replace answer text in place and preserve previously displayed reasoning and usage when a newer snapshot omits those fields. The token indicator counts each response once and keeps the live total while the completed-run aggregate catches up.
 
-Tiger processing uses the existing thought fold for the entire timeline. It opens during the run and closes on completion; users can reopen it. Internal commands and skill-document activity are omitted from this display while original messages remain available to the agent.
+Tiger processing uses the existing thought fold for the entire timeline. It opens during the run and closes on completion. Users can reopen it to review the available steps. Conversation text and copy actions mask local file paths, signed URLs and common credentials. File cards and authorized download actions still use the original attachment references. Internal commands and skill-document activity are omitted from this display while original messages remain available to the agent.
 
 PPT generation marks streamed progress with `deerflow_processing`. Completed replies appear in the conversation body, including outlines, clarification requests and delivery notes. The thought fold retains reasoning and tool activity.

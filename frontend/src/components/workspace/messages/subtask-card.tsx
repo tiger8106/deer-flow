@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { ShineBorder } from "@/components/ui/shine-border";
 import { useAuth } from "@/core/auth/AuthProvider";
 import { useI18n } from "@/core/i18n/hooks";
+import { displayText } from "@/core/messages/display-text";
 import { hasToolCalls } from "@/core/messages/utils";
 import { useModels } from "@/core/models/hooks";
 import { useRehypeSplitWordsIntoSpans } from "@/core/rehype";
@@ -144,10 +145,10 @@ export function SubtaskCard({
                 label={
                   task.status === "in_progress" ? (
                     <Shimmer duration={3} spread={3}>
-                      {task.description}
+                      {displayText(task.description)}
                     </Shimmer>
                   ) : (
-                    task.description
+                    displayText(task.description)
                   )
                 }
                 icon={<ClipboardListIcon />}
@@ -209,7 +210,7 @@ export function SubtaskCard({
                   {...streamdownPluginsWithWordAnimation}
                   components={{ a: CitationLink }}
                 >
-                  {task.prompt}
+                  {displayText(task.prompt)}
                 </SafeStreamdown>
               }
             ></ChainOfThoughtStep>
@@ -240,7 +241,7 @@ export function SubtaskCard({
                       t.subtasks[task.status]
                     )
                   ) : (
-                    <div className="text-muted-foreground line-clamp-3 text-sm">
+                    <div className="text-muted-foreground min-w-0 text-sm break-words">
                       <MarkdownContent
                         content={step.text}
                         isLoading={false}
@@ -274,7 +275,11 @@ export function SubtaskCard({
           )}
           {task.status === "failed" && (
             <ChainOfThoughtStep
-              label={<div className="text-red-500">{task.error}</div>}
+              label={
+                <div className="text-red-500">
+                  {displayText(task.error ?? "")}
+                </div>
+              }
               icon={<XCircleIcon className="size-4 text-red-500" />}
             ></ChainOfThoughtStep>
           )}

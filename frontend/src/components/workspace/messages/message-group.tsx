@@ -23,6 +23,7 @@ import {
   ChainOfThoughtStep,
 } from "@/components/ai-elements/chain-of-thought";
 import { useI18n } from "@/core/i18n/hooks";
+import { displayFilename, displayText } from "@/core/messages/display-text";
 import {
   visibleProcessingText,
   isInternalToolCall,
@@ -174,7 +175,7 @@ export function MessageGroup({
               <ChainOfThoughtSearchResult
                 key={`${debugStep.id}-${index}-${label}`}
               >
-                {label}
+                {displayText(label)}
               </ChainOfThoughtSearchResult>
             ))}
           </ChainOfThoughtSearchResults>
@@ -283,7 +284,9 @@ function DebugStepLabel({
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <div className="min-w-0 flex-1">{label}</div>
+      <div className="min-w-0 flex-1">
+        {typeof label === "string" ? displayText(label) : label}
+      </div>
       {token ? (
         <div className="text-muted-foreground shrink-0 font-mono text-[11px]">
           {token}
@@ -322,6 +325,8 @@ function ToolCall({
   const resolveLabel = (fallback: React.ReactNode) =>
     tokenDebugStep ? (
       <DebugStepLabel label={tokenDebugStep.label} token={tokenLabel} />
+    ) : typeof fallback === "string" ? (
+      displayText(fallback)
     ) : (
       fallback
     );
@@ -342,7 +347,7 @@ function ToolCall({
             {result.map((item) => (
               <ChainOfThoughtSearchResult key={item.url}>
                 <a href={item.url} target="_blank" rel="noopener noreferrer">
-                  {item.title}
+                  {displayText(item.title ?? "")}
                 </a>
               </ChainOfThoughtSearchResult>
             ))}
@@ -375,7 +380,10 @@ function ToolCall({
           <ChainOfThoughtSearchResults>
             {Array.isArray(results) &&
               results.map((item) => (
-                <Tooltip key={item.image_url} content={item.title}>
+                <Tooltip
+                  key={item.image_url}
+                  content={displayText(item.title ?? "")}
+                >
                   <a
                     className="size-24 overflow-hidden rounded-lg object-cover"
                     href={item.source_url}
@@ -386,7 +394,7 @@ function ToolCall({
                       <img
                         className="size-full object-cover"
                         src={item.thumbnail_url}
-                        alt={item.title}
+                        alt={displayText(item.title ?? "")}
                         width={100}
                         height={100}
                       />
@@ -421,7 +429,7 @@ function ToolCall({
               rel="noopener noreferrer"
               className="cursor-pointer"
             >
-              {title}
+              {displayText(title)}
             </a>
           )}
         </ChainOfThoughtSearchResult>
@@ -442,7 +450,7 @@ function ToolCall({
       >
         {path && (
           <ChainOfThoughtSearchResult className="cursor-pointer">
-            {path}
+            {displayFilename(path)}
           </ChainOfThoughtSearchResult>
         )}
       </ChainOfThoughtStep>
@@ -462,7 +470,7 @@ function ToolCall({
       >
         {path && (
           <ChainOfThoughtSearchResult className="cursor-pointer">
-            {path}
+            {displayFilename(path)}
           </ChainOfThoughtSearchResult>
         )}
       </ChainOfThoughtStep>
@@ -504,7 +512,7 @@ function ToolCall({
       >
         {path && (
           <ChainOfThoughtSearchResult className="cursor-pointer">
-            {path}
+            {displayFilename(path)}
           </ChainOfThoughtSearchResult>
         )}
       </ChainOfThoughtStep>

@@ -20,7 +20,10 @@ import { getErrorDisplayMessage } from "../api/error-message";
 import { fetch } from "../api/fetcher";
 import { getBackendBaseURL } from "../config";
 import { useI18n } from "../i18n/hooks";
+import { isInternalToolCall } from "../messages/processing-display";
+import { getUsageMetadata } from "../messages/usage";
 import {
+  extractReasoningContentFromMessage,
   isHiddenFromUIMessage,
   isInternalStreamMetadata,
 } from "../messages/utils";
@@ -210,9 +213,54 @@ function messageSeq(message: Message): number | undefined {
     : undefined;
 }
 
+// Checkpoints can omit fields already delivered by the stream. Restore only
+// display metadata from the same visible response, never its answer or tools.
+function mergeDisplayMetadata(previous: Message, current: Message): Message {
+  if (
+    previous === current ||
+    previous.type !== "ai" ||
+    current.type !== "ai" ||
+    isHiddenFromUIMessage(previous) ||
+    isHiddenFromUIMessage(current)
+  )
+    return current;
+  const priorRun = Reflect.get(previous, "run_id");
+  const nextRun = Reflect.get(current, "run_id");
+  if (priorRun && nextRun && priorRun !== nextRun) return current;
+
+  const priorText = extractReasoningContentFromMessage(previous);
+  const text = extractReasoningContentFromMessage(current);
+  const restoreText =
+    priorText &&
+    priorText !== text &&
+    (!text || priorText.startsWith(text)) &&
+    !previous.tool_calls?.some(isInternalToolCall) &&
+    !current.tool_calls?.some(isInternalToolCall);
+  const priorUsage = getUsageMetadata(previous);
+  const restoreUsage =
+    priorUsage &&
+    priorUsage.totalTokens > (getUsageMetadata(current)?.totalTokens ?? 0);
+  if (!restoreText && !restoreUsage) return current;
+  return {
+    ...current,
+    ...(restoreText && {
+      additional_kwargs: {
+        ...current.additional_kwargs,
+        reasoning_content: priorText,
+      },
+    }),
+    ...(restoreUsage && {
+      usage_metadata:
+        Reflect.get(previous, "usage_metadata") ??
+        previous.additional_kwargs?.usage_metadata,
+    }),
+  } as Message;
+}
+
 function dedupeMessagesByIdentity(messages: Message[]): Message[] {
   const lastIndexByIdentity = new Map<string, number>();
   const lastVisibleIndexByIdentity = new Map<string, number>();
+  const snapshots = new Map<string, Message>();
 
   // This is a UI-display dedupe rule, not a general LangChain message-stream
   // contract. Hidden messages that share an identity with a visible message are
@@ -225,6 +273,11 @@ function dedupeMessagesByIdentity(messages: Message[]): Message[] {
     if (identity) {
       lastIndexByIdentity.set(identity, index);
       if (!isHiddenFromUIMessage(message)) {
+        const prior = snapshots.get(identity);
+        snapshots.set(
+          identity,
+          prior ? mergeDisplayMetadata(prior, message) : message,
+        );
         lastVisibleIndexByIdentity.set(identity, index);
       }
       if (message.additional_kwargs?.turn_duration !== undefined) {
@@ -248,8 +301,9 @@ function dedupeMessagesByIdentity(messages: Message[]): Message[] {
       }
       return lastIndexByIdentity.get(identity) === index;
     })
-    .map((message) => {
-      const identity = messageIdentity(message);
+    .map((entry) => {
+      const identity = messageIdentity(entry);
+      const message = identity ? (snapshots.get(identity) ?? entry) : entry;
       if (
         identity &&
         preservedTurnDurations.has(identity) &&
@@ -599,16 +653,17 @@ export function mergeMessages(
         continue;
       }
       const seq = messageSeq(existing);
+      const snapshot = mergeDisplayMetadata(existing, message);
       merged[existingIndex] =
         seq !== undefined && messageSeq(message) === undefined
           ? ({
-              ...message,
+              ...snapshot,
               additional_kwargs: {
-                ...message.additional_kwargs,
+                ...snapshot.additional_kwargs,
                 deerflow_seq: seq,
               },
             } as Message)
-          : message;
+          : snapshot;
       continue;
     }
 
@@ -760,11 +815,21 @@ export function pruneConfirmedArchivedMessages(
   });
 }
 
-function getMessagesAfterBaseline(
+// Only count the active turn. Its earlier calls can now live in archived
+// history after compaction, and loading older pages must not increase usage.
+export function getPendingUsageMessages(
   messages: Message[],
-  baselineMessageIds: ReadonlySet<string>,
+  baselineMessageIds: ReadonlySet<string> | null,
 ): Message[] {
-  return messages.filter((message) => {
+  if (!baselineMessageIds) return [];
+  let start = messages.length;
+  while (start > 0) {
+    const message = messages[start - 1]!;
+    if (message.type === "human" && !isHiddenFromUIMessage(message)) break;
+    start--;
+  }
+  return messages.slice(start).filter((message) => {
+    if (message.type !== "ai" || isHiddenFromUIMessage(message)) return false;
     const id = messageIdentity(message);
     return !id || !baselineMessageIds.has(id);
   });
@@ -1048,7 +1113,7 @@ export function useThreadStream({
   // and to allow access to the current thread id in onUpdateEvent
   const threadIdRef = useRef<string | null>(threadId ?? null);
   const startedRef = useRef(false);
-  const pendingUsageBaselineMessageIdsRef = useRef<Set<string>>(new Set());
+  const pendingUsageBaselineMessageIdsRef = useRef<Set<string> | null>(null);
   const listeners = useRef({
     onSend,
     onStart,
@@ -1298,11 +1363,6 @@ export function useThreadStream({
       setPendingSupersededRunIds(new Set());
       setPendingSupersededMessageIds(new Set());
       toast.error(getStreamErrorMessage(error));
-      pendingUsageBaselineMessageIdsRef.current = new Set(
-        messagesRef.current
-          .map(messageIdentity)
-          .filter((id): id is string => Boolean(id)),
-      );
       if (threadIdRef.current && !isMock) {
         void queryClient.invalidateQueries({
           queryKey: threadTokenUsageQueryKey(threadIdRef.current),
@@ -1312,11 +1372,6 @@ export function useThreadStream({
     },
     onFinish(state) {
       listeners.current.onFinish?.(state.values);
-      pendingUsageBaselineMessageIdsRef.current = new Set(
-        messagesRef.current
-          .map(messageIdentity)
-          .filter((id): id is string => Boolean(id)),
-      );
       invalidateStoppedThreadCaches(queryClient, threadIdRef.current, isMock);
       void queryClient.invalidateQueries({ queryKey: myQuotaQueryKey });
     },
@@ -1411,7 +1466,7 @@ export function useThreadStream({
     pendingArchivedMessagesRef.current = [];
     pendingArchiveThreadIdRef.current = null;
     summarizedRef.current = new Set<string>();
-    pendingUsageBaselineMessageIdsRef.current = new Set();
+    pendingUsageBaselineMessageIdsRef.current = null;
     setPendingSupersededRunIds(new Set());
     setPendingSupersededMessageIds(new Set());
     prevHumanMsgCountRef.current =
@@ -1438,18 +1493,14 @@ export function useThreadStream({
     }
   }, [currentViewThreadId, liveMessagesThreadId, optimisticThreadId]);
 
-  // When streaming starts without a baseline (e.g. reconnection, run started
-  // from another client, or page reload mid-stream), snapshot the current
-  // messages so only *new* messages are treated as "pending" for token usage.
+  // An empty baseline is valid for the first turn. Never move it forward
+  // as chunks arrive. Only a reconnected stream needs a new baseline.
   useEffect(() => {
-    if (
-      thread.isLoading &&
-      pendingUsageBaselineMessageIdsRef.current.size === 0
-    ) {
-      pendingUsageBaselineMessageIdsRef.current = new Set(
-        persistedMessages
-          .map(messageIdentity)
-          .filter((id): id is string => Boolean(id)),
+    if (!thread.isLoading) {
+      pendingUsageBaselineMessageIdsRef.current = null;
+    } else {
+      pendingUsageBaselineMessageIdsRef.current ??= new Set(
+        persistedMessages.map(messageIdentity).filter(isNonEmptyString),
       );
     }
   }, [persistedMessages, thread.isLoading]);
@@ -1507,9 +1558,9 @@ export function useThreadStream({
       // messages so we can wait for the server's copy of the user input.
       prevHumanMsgCountRef.current = humanMessageCount;
       pendingUsageBaselineMessageIdsRef.current = new Set(
-        persistedMessages
+        [...visibleHistory, ...messagesRef.current]
           .map(messageIdentity)
-          .filter((id): id is string => Boolean(id)),
+          .filter(isNonEmptyString),
       );
 
       // Build optimistic files list with uploading status
@@ -1693,7 +1744,7 @@ export function useThreadStream({
       locale,
       queryClient,
       humanMessageCount,
-      persistedMessages,
+      visibleHistory,
     ],
   );
 
@@ -1709,9 +1760,9 @@ export function useThreadStream({
       sendInFlightRef.current = true;
       prevHumanMsgCountRef.current = humanMessageCount;
       pendingUsageBaselineMessageIdsRef.current = new Set(
-        persistedMessages
+        [...visibleHistory, ...messagesRef.current]
           .map(messageIdentity)
-          .filter((id): id is string => Boolean(id)),
+          .filter(isNonEmptyString),
       );
       setLiveMessagesThreadId(threadId);
       listeners.current.onSend?.(threadId);
@@ -1786,14 +1837,7 @@ export function useThreadStream({
         sendInFlightRef.current = false;
       }
     },
-    [
-      context,
-      humanMessageCount,
-      locale,
-      persistedMessages,
-      queryClient,
-      thread,
-    ],
+    [context, humanMessageCount, locale, visibleHistory, queryClient, thread],
   );
 
   // Cache a union of live snapshots. A settled checkpoint can temporarily
@@ -1832,8 +1876,8 @@ export function useThreadStream({
     visibleOptimisticMessages,
   );
   const pendingUsageMessages = thread.isLoading
-    ? getMessagesAfterBaseline(
-        persistedMessages,
+    ? getPendingUsageMessages(
+        mergedMessages,
         pendingUsageBaselineMessageIdsRef.current,
       )
     : [];

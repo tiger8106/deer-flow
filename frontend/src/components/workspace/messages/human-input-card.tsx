@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/core/i18n/hooks";
+import { displayText } from "@/core/messages/display-text";
 import {
   createHumanInputOptionResponse,
   createHumanInputTextResponse,
@@ -123,7 +124,7 @@ export function HumanInputCard({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 space-y-1">
               <h2 id={titleId} className="text-sm leading-5 font-medium">
-                {request.title ?? t.toolCalls.needYourHelp}
+                {displayText(request.title ?? t.toolCalls.needYourHelp)}
               </h2>
               {request.context ? (
                 <div className="text-muted-foreground text-sm leading-6">
@@ -171,7 +172,7 @@ export function HumanInputCard({
                   onClick={() => handleOptionClick(option)}
                 >
                   <span className="min-w-0 wrap-break-word whitespace-pre-wrap">
-                    {option.label}
+                    {displayText(option.label)}
                   </span>
                 </Button>
               ))}

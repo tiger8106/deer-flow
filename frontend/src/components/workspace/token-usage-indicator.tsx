@@ -2,7 +2,7 @@
 
 import type { Message } from "@langchain/langgraph-sdk";
 import { ChevronDownIcon, CoinsIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +17,8 @@ import {
 import { useI18n } from "@/core/i18n/hooks";
 import {
   formatTokenCount,
-  selectHeaderTokenUsage,
+  type HeaderUsageSnapshot,
+  nextHeaderUsage,
   type TokenUsage,
 } from "@/core/messages/usage";
 import {
@@ -51,15 +52,18 @@ export function TokenUsageIndicator({
 }: TokenUsageIndicatorProps) {
   const { t } = useI18n();
 
-  const usage = useMemo(
-    () =>
-      selectHeaderTokenUsage({
-        backendUsage: threadId ? backendUsage : null,
-        messages,
-        pendingMessages,
-      }),
-    [backendUsage, messages, pendingMessages, threadId],
+  const lastUsage = useRef<HeaderUsageSnapshot | null>(null);
+  const snapshot = nextHeaderUsage(
+    lastUsage.current,
+    threadId,
+    threadId ? (backendUsage ?? null) : null,
+    messages,
+    pendingMessages,
   );
+  useEffect(() => {
+    lastUsage.current = snapshot;
+  }, [snapshot]);
+  const { usage } = snapshot;
   const preset = getTokenUsageViewPreset(preferences);
 
   if (!enabled) {

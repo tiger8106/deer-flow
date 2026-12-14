@@ -919,3 +919,20 @@ describe("orphan tool messages", () => {
     expect(t1b?.type).toBe("tool");
   });
 });
+
+test("reads all visible thinking blocks and does not duplicate the answer", () => {
+  const message = {
+    type: "ai",
+    id: "multi",
+    additional_kwargs: { reasoning_content: "" },
+    content: [
+      { type: "text", text: "answer" },
+      { type: "thinking", thinking: "first" },
+      { type: "thinking", thinking: "second" },
+    ],
+  } as unknown as Message;
+  expect(hasReasoning(message)).toBe(true);
+  expect(extractReasoningContentFromMessage(message)).toBe("first\n\nsecond");
+  expect(extractContentFromMessage(message)).toBe("answer");
+  expect(getMessageGroups([message])).toHaveLength(1);
+});

@@ -2,7 +2,9 @@ import type { AIMessage, Message } from "@langchain/langgraph-sdk";
 
 import { stripLegacyCitationArtifacts } from "@/core/citations/legacy";
 
+import { displayText } from "./display-text";
 import { extractHumanInputRequest } from "./human-input";
+import { visibleProcessingText } from "./processing-display";
 
 interface GenericMessageGroup<T = string> {
   type: T;
@@ -363,7 +365,7 @@ export function getAssistantTurnCopyData(
       .filter((message) => message.type === "ai")
       .map((message) => {
         const content = extractContentFromMessage(message);
-        return content ?? extractReasoningContentFromMessage(message) ?? "";
+        return displayText(content);
       })
       .find((content) => content.length > 0) ?? null
   );
@@ -372,12 +374,14 @@ export function getAssistantTurnCopyData(
 export function getMessageCopyData(message: Message) {
   const content = extractContentFromMessage(message);
   if (message.type === "human") {
-    return stripUploadedFilesTag(content);
+    return displayText(stripUploadedFilesTag(content));
   }
   if (content.length > 0) {
-    return content;
+    return displayText(content);
   }
-  return extractReasoningContentFromMessage(message) ?? "";
+  return visibleProcessingText(
+    extractReasoningContentFromMessage(message) ?? "",
+  );
 }
 
 export function extractTextFromMessage(message: Message) {
@@ -487,17 +491,19 @@ export function extractReasoningContentFromMessage(message: Message) {
   if (message.type !== "ai") {
     return null;
   }
-  if (
-    message.additional_kwargs &&
-    "reasoning_content" in message.additional_kwargs
-  ) {
-    return message.additional_kwargs.reasoning_content as string | null;
-  }
+  const reasoning = message.additional_kwargs?.reasoning_content;
+  if (typeof reasoning === "string" && reasoning.trim()) return reasoning;
   if (Array.isArray(message.content)) {
-    const part = message.content[0];
-    if (part && typeof part === "object" && "thinking" in part) {
-      return part.thinking as string;
-    }
+    const parts = message.content.flatMap((part) =>
+      part &&
+      typeof part === "object" &&
+      "thinking" in part &&
+      typeof part.thinking === "string" &&
+      part.thinking.trim()
+        ? [part.thinking]
+        : [],
+    );
+    return parts.length ? parts.join("\n\n") : null;
   }
   if (typeof message.content === "string") {
     return splitInlineReasoning(message.content).reasoning;
@@ -541,21 +547,7 @@ export function hasContent(message: Message) {
 }
 
 export function hasReasoning(message: Message) {
-  if (message.type !== "ai") {
-    return false;
-  }
-  if (typeof message.additional_kwargs?.reasoning_content === "string") {
-    return true;
-  }
-  if (Array.isArray(message.content)) {
-    const part = message.content[0];
-    // Compatible with the Anthropic gateway
-    return (part as unknown as { type: "thinking" })?.type === "thinking";
-  }
-  if (typeof message.content === "string") {
-    return splitInlineReasoning(message.content).reasoning !== null;
-  }
-  return false;
+  return !!extractReasoningContentFromMessage(message);
 }
 
 export function hasToolCalls(message: Message) {
