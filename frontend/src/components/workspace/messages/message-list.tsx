@@ -11,6 +11,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -71,6 +72,7 @@ import {
   parseSubtaskResult,
 } from "@/core/tasks/subtask-result";
 import type { AgentThreadState } from "@/core/threads";
+import { readRunStart, subscribeRunClock } from "@/core/threads/run-clock";
 import { useToolDisplayLabels } from "@/core/tools/context";
 import { cn } from "@/lib/utils";
 
@@ -410,14 +412,13 @@ export function MessageList({
   const [selectionToolbar, setSelectionToolbar] =
     useState<SelectionToolbarState | null>(null);
   const [turnStartTime, setTurnStartTime] = useState<number | null>(null);
-  const prevIsLoading = useRef(thread.isLoading);
-
-  useEffect(() => {
-    if (thread.isLoading && !prevIsLoading.current) {
-      setTurnStartTime(Date.now());
-    }
-    prevIsLoading.current = thread.isLoading;
-  }, [thread.isLoading]);
+  useLayoutEffect(() => {
+    if (!thread.isLoading) return;
+    const fallback = Date.now();
+    const refresh = () => setTurnStartTime(readRunStart(threadId) ?? fallback);
+    refresh();
+    return subscribeRunClock(refresh);
+  }, [threadId, thread.isLoading]);
   const messages = thread.messages;
   const groupedMessages = getMessageGroups(messages, thread.isLoading);
   const artifactPathsByGroup = useMemo(
@@ -895,11 +896,7 @@ export function MessageList({
                             : undefined
                         }
                         showCopyButton={group.type !== "assistant"}
-                        turnStartTime={
-                          groupIndex === groupedMessages.length - 1
-                            ? turnStartTime
-                            : null
-                        }
+                        turnStartTime={groupIsLoading ? turnStartTime : null}
                       />
                     );
 

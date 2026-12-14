@@ -154,6 +154,8 @@ at page width and retain the PDF viewer’s manual zoom controls.
 - Turbopack enabled by default in development for faster builds
 - Environment validation can be skipped with `SKIP_ENV_VALIDATION=1` (useful for Docker)
 - Backend API URLs are optional; nginx proxy is used by default in development
+- The workspace keeps unsent text and original attachment files in memory for each chat and each agent's new chat. Switching pages restores the draft without uploading it. Reloading the document or leaving the signed-in workspace releases the drafts.
+- The thinking timer uses the current run ID and a per-thread start time in tab session storage. When reconnecting without a saved start time, the existing run status request supplies the creation time.
 
 ## License
 

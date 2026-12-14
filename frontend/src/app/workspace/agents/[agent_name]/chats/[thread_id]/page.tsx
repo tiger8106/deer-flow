@@ -396,6 +396,9 @@ function AgentChatPageThread({ agentName }: { agentName: string }) {
                       isWelcomeMode && "-translate-y-2 sm:-translate-y-4",
                     )}
                     isWelcomeMode={isWelcomeMode}
+                    draftKey={
+                      isNewThread ? `new:agent:${agent_name}` : threadId
+                    }
                     threadId={threadId}
                     autoFocus={isWelcomeMode}
                     status={

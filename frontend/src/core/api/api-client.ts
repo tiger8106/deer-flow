@@ -4,6 +4,7 @@ import { Client as LangGraphClient } from "@langchain/langgraph-sdk/client";
 
 import { getLangGraphBaseURL } from "../config";
 import { isStaticWebsiteOnly } from "../static-mode";
+import { rememberRunStart } from "../threads/run-clock";
 import {
   loadStaticDemoThread,
   loadStaticDemoThreads,
@@ -144,7 +145,9 @@ async function shouldSkipReconnect(
 ): Promise<boolean> {
   try {
     const run = await client.runs.get(threadId, runId);
-    return TERMINAL_RUN_STATUSES.has(run.status);
+    if (TERMINAL_RUN_STATUSES.has(run.status)) return true;
+    rememberRunStart(threadId, runId, Date.parse(run.created_at));
+    return false;
   } catch {
     return false;
   }

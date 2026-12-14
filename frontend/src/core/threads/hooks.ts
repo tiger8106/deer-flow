@@ -37,6 +37,8 @@ import type { UploadedFileInfo } from "../uploads";
 import { promptInputFilePartToFile, uploadFiles } from "../uploads";
 
 import { branchThreadFromTurn, fetchThreadTokenUsage } from "./api";
+import { useDiscardDraft } from "./composer-drafts";
+import { rememberRunStart } from "./run-clock";
 import {
   buildThreadsSearchQueryOptions,
   DEFAULT_THREAD_SEARCH_PARAMS,
@@ -1190,6 +1192,7 @@ export function useThreadStream({
     reconnectOnMount: true,
     fetchStateHistory: { limit: 1 },
     onCreated(meta) {
+      rememberRunStart(meta.thread_id, meta.run_id, Date.now());
       handleStreamStart(meta.thread_id, meta.run_id);
       const now = new Date().toISOString();
       upsertThreadInSearchCache(queryClient, {
@@ -2432,6 +2435,7 @@ async function deleteSidecarThreadsForParent(
 }
 
 export function useDeleteThread() {
+  const discardDraft = useDiscardDraft();
   const queryClient = useQueryClient();
   const apiClient = getAPIClient() as ThreadDeleteClient;
   return useMutation({
@@ -2447,6 +2451,7 @@ export function useDeleteThread() {
         threadId,
       );
       await apiClient.threads.delete(threadId);
+      discardDraft(threadId);
       onRemoteDeleted?.();
       await deleteLocalThreadData(threadId);
       return deletedSidecarThreadIds;

@@ -6,6 +6,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { CommandPalette } from "@/components/workspace/command-palette";
 import { GatewayOfflineBanner } from "@/components/workspace/gateway-offline-banner";
 import { WorkspaceSidebar } from "@/components/workspace/workspace-sidebar";
+import { ComposerDraftProvider } from "@/core/threads/composer-drafts";
 import { ToolDisplayLabelsProvider } from "@/core/tools/context";
 import { getToolDisplayLabels } from "@/core/tools/server";
 import { WorkspaceAppsProvider } from "@/core/workspace-apps/context";
@@ -36,23 +37,25 @@ export async function WorkspaceContent({
 
   return (
     <QueryClientProvider>
-      <ToolDisplayLabelsProvider labels={toolDisplayLabels}>
-        <WorkspaceAppsProvider apps={workspaceApps}>
-          {/* Workspace pages own their scroll containers; keep the shell viewport-bound. */}
-          <SidebarProvider
-            className="h-screen min-h-0 overflow-hidden"
-            defaultOpen={initialSidebarOpen}
-          >
-            <WorkspaceSidebar workspaceApps={workspaceApps} />
-            <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
-              <GatewayOfflineBanner gatewayUnavailable={gatewayUnavailable} />
-              {children}
-            </SidebarInset>
-          </SidebarProvider>
-          <CommandPalette />
-          <Toaster position="top-center" />
-        </WorkspaceAppsProvider>
-      </ToolDisplayLabelsProvider>
+      <ComposerDraftProvider>
+        <ToolDisplayLabelsProvider labels={toolDisplayLabels}>
+          <WorkspaceAppsProvider apps={workspaceApps}>
+            {/* Workspace pages own their scroll containers; keep the shell viewport-bound. */}
+            <SidebarProvider
+              className="h-screen min-h-0 overflow-hidden"
+              defaultOpen={initialSidebarOpen}
+            >
+              <WorkspaceSidebar workspaceApps={workspaceApps} />
+              <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+                <GatewayOfflineBanner gatewayUnavailable={gatewayUnavailable} />
+                {children}
+              </SidebarInset>
+            </SidebarProvider>
+            <CommandPalette />
+            <Toaster position="top-center" />
+          </WorkspaceAppsProvider>
+        </ToolDisplayLabelsProvider>
+      </ComposerDraftProvider>
     </QueryClientProvider>
   );
 }

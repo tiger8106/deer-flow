@@ -87,6 +87,7 @@ import { useSkills } from "@/core/skills/hooks";
 import { useSuggestionsConfig } from "@/core/suggestions/hooks";
 import type { AgentThreadContext, GoalState } from "@/core/threads";
 import { compactThreadContext } from "@/core/threads/api";
+import { useComposerDraft } from "@/core/threads/composer-drafts";
 import { threadTokenUsageQueryKey } from "@/core/threads/token-usage";
 import { textOfMessage } from "@/core/threads/utils";
 import {
@@ -288,6 +289,7 @@ export function InputBox({
   extraHeader,
   isWelcomeMode,
   threadId,
+  draftKey,
   initialValue,
   onContextChange,
   onFollowupsVisibilityChange,
@@ -314,6 +316,7 @@ export function InputBox({
    */
   isWelcomeMode?: boolean;
   threadId: string;
+  draftKey?: string;
   initialValue?: string;
   onContextChange?: (
     context: Omit<
@@ -356,7 +359,9 @@ export function InputBox({
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const { models } = useModels();
   const { thread, isMock } = useThread();
-  const { attachments, textInput } = usePromptInputController();
+  const editor = usePromptInputController();
+  const { attachments, textInput } = editor;
+  const acceptDraft = useComposerDraft(draftKey, editor);
   const sidecar = useMaybeSidecar();
   const attachmentParts = attachments.files;
   const removeAttachment = attachments.remove;
@@ -953,9 +958,12 @@ export function InputBox({
                 : undefined,
             }
           : undefined;
-      const submit = () => {
+      const submit = async () => {
         quota.consumeOptimistically();
-        return onSubmit?.(message, submitOptions);
+        await onSubmit?.(message, submitOptions);
+        // The input may have unmounted during upload. Mirror the form's
+        // successful submit in the workspace, including when it is offscreen.
+        acceptDraft();
       };
 
       // Guard against submitting before the initial model auto-selection
@@ -979,6 +987,7 @@ export function InputBox({
       return submit();
     },
     [
+      acceptDraft,
       context,
       composerExtensions,
       onContextChange,

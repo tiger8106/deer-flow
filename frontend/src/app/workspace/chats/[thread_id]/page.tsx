@@ -409,6 +409,7 @@ function ChatPageThread() {
                         isWelcomeMode && "-translate-y-2 sm:-translate-y-4",
                       )}
                       isWelcomeMode={isWelcomeMode}
+                      draftKey={isNewThread ? "new" : threadId}
                       threadId={threadId}
                       autoFocus={isWelcomeMode}
                       status={
