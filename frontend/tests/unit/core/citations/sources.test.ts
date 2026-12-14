@@ -151,3 +151,13 @@ describe("formatCitationMarkdownReference", () => {
     );
   });
 });
+
+it("keeps root-relative panel citations and ignores unrelated relative paths", () => {
+  const href =
+    "/knowledge/citation-preview?preview=side-panel&preview_key=a&page=4&title=guide.pdf";
+  const source = `[citation: 1](${href})`;
+  const markdown = `${source}${source} [citation: 2](/other) [citation: 3](//example.com/?preview=side-panel)`;
+  expect(extractCitationSources(markdown)).toMatchObject([
+    { url: href, title: "guide.pdf", count: 2 },
+  ]);
+});

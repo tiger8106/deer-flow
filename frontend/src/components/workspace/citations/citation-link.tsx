@@ -25,7 +25,7 @@ export function CitationLink({
   // Priority: children > domain
   const childrenText =
     typeof children === "string"
-      ? children.replace(/^citation:\s*/i, "")
+      ? children.replace(/^citation:\s*/i, "").trim()
       : null;
   const isGenericText = childrenText === "Source" || childrenText === "来源";
   const rawDisplayText = (!isGenericText && childrenText) ?? domain;
@@ -63,7 +63,7 @@ export function CitationLink({
                 {sourceTitle}
               </h4>
             )}
-            {href && !previewTitle && (
+            {href && !opensSidePanel && (
               <p className="text-muted-foreground truncate text-xs break-all">
                 {href}
               </p>

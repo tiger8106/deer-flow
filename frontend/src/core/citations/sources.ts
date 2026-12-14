@@ -1,4 +1,7 @@
-import { getSidePanelPreviewTitle } from "./side-panel-preview";
+import {
+  getSidePanelPreviewTitle,
+  isSidePanelPreviewURL,
+} from "./side-panel-preview";
 
 export type CitationOccurrence = {
   index: number;
@@ -20,7 +23,7 @@ export type CitationSource = {
 // disambiguation URLs like .../Foo_(a)_(b) survive rather than truncating at
 // the first inner paren.
 const CITATION_LINK_RE =
-  /(?<!!)\[citation:\s*([^\]]+?)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/gi;
+  /(?<!!)\[citation:\s*([^\]]+?)\]\(((?:https?:\/\/|\/(?!\/))(?:[^\s()]|\([^\s()]*\))+)\)/gi;
 
 const GENERIC_CITATION_TITLES = new Set(["source", "来源"]);
 
@@ -81,6 +84,9 @@ function normalizeTitle(title: string, domain: string): string {
 
 function normalizeUrl(value: string): string | null {
   try {
+    if (value.startsWith("/") && !value.includes("\\")) {
+      return isSidePanelPreviewURL(value) ? value : null;
+    }
     const url = new URL(value);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       return null;
@@ -92,11 +98,24 @@ function normalizeUrl(value: string): string | null {
 }
 
 function extractDomain(url: string): string {
+  if (url.startsWith("/")) return "";
   try {
     return new URL(url).hostname.replace(/^www\./i, "");
   } catch {
     return url;
   }
+}
+
+// Offsets refer to the original message, so a URL repeated outside its link
+// (in a label, an example or a plain paragraph) can still be redacted.
+export function markdownLinkTargetOffsets(markdown: string): Set<number> {
+  const offsets = new Set<number>();
+  for (const match of maskCode(markdown).matchAll(
+    /(?<![!\\])\[[^\]\n[]+\]\(/g,
+  )) {
+    offsets.add(match.index + match[0].length);
+  }
+  return offsets;
 }
 
 // Blanks out code regions so example citations inside code aren't scraped as

@@ -45,3 +45,36 @@ test("masks paths containing spaces, private addresses and credentials across re
     String.raw`x = 1 \\ y = 2`,
   );
 });
+
+test("keeps local preview destinations only for complete Markdown actions", () => {
+  const address =
+    "http://localhost:2026/knowledge/citation-preview?preview=side-panel&preview_key=doc&page=2&highlights=%5B%22evidence%22%5D";
+  const citation = `[citation: 1](${address})`;
+  const source = `[查看来源文件](${address})`;
+  expect(displayText(`${citation} ${source}`, true)).toBe(
+    `${citation} ${source}`,
+  );
+  expect(displayText(`${address} ${citation}`, true)).toBe(`••• ${citation}`);
+  expect(displayText(citation)).not.toContain("localhost");
+  expect(visibleProcessingText(citation)).not.toContain("localhost");
+  expect(
+    getMessageCopyData({ type: "ai", content: citation } as Message),
+  ).not.toContain("localhost");
+  for (const text of [
+    citation.slice(0, -1),
+    "!" + citation,
+    "\\" + citation,
+    "`" + citation + "`",
+    "```md\n" + citation + "\n```",
+    citation.replace("side-panel", "other"),
+    citation.replace("page=2", "token=private"),
+    citation.replace("page=2", "X-Amz-Signature=private"),
+    citation.replace("localhost", "bob:private@localhost"),
+    citation.replace(
+      "knowledge/citation-preview",
+      "api/threads/1/artifacts/doc",
+    ),
+  ]) {
+    expect(displayText(text, true)).not.toMatch(/localhost|private/);
+  }
+});

@@ -2,6 +2,7 @@ import { FileDownIcon } from "lucide-react";
 import type { AnchorHTMLAttributes } from "react";
 
 import { resolveArtifactURL } from "@/core/artifacts/utils";
+import { isRedactedLink } from "@/core/messages/display-text";
 import { cn } from "@/lib/utils";
 
 import { CitationLink } from "../citations/citation-link";
@@ -21,6 +22,10 @@ export function createMarkdownLinkComponent(threadId?: string) {
     href,
     ...props
   }: AnchorHTMLAttributes<HTMLAnchorElement>) {
+    // A redaction marker must never become a relative route or a new tab.
+    if (isRedactedLink(href)) {
+      return <span>{props.children}</span>;
+    }
     if (typeof props.children === "string") {
       const match = /^citation:(.+)$/.exec(props.children);
       if (match) {
